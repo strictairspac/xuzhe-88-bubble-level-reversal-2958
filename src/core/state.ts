@@ -1,12 +1,26 @@
-import { fields, seedRecords } from '../domain/records'
-import { controls } from '../domain/controls'
+import { fields } from '../domain/records'
+import { controls, scenarios } from '../domain/controls'
+import { seedWorkspace } from '../domain/seed'
 import { readState, writeState } from './storage'
 import { evaluate } from '../domain/analysis'
 import { validateFields } from './validation'
-import type { Item, Parameters, Role, Snapshot, State } from './types'
+import type { Item, Parameters, Revision, Role, Snapshot, State } from './types'
+
+function snapshot(items: Item[], parameters: Parameters, scenario: string): Snapshot {
+  const records = items.map(item => ({ ...item, values: { ...item.values } }))
+  return {
+    id: crypto.randomUUID(),
+    at: new Date().toISOString(),
+    scenario,
+    parameters: { ...parameters },
+    inputs: records.map(item => item.name + ' · ' + item.id),
+    records,
+    result: evaluate(records, parameters),
+  }
+}
 
 export function createWorkspace() {
-  let current: State = readState() ?? { items: structuredClone(seedRecords), runs: [], handoffs: [], role: 'operator' }
+  let current: State = readState() ?? seedWorkspace()
   const observers = new Set<() => void>()
 
   function commit(next: State) {
@@ -32,7 +46,32 @@ export function createWorkspace() {
       const error = validateFields(fields, item.values)
       if (error) return error
       if (!item.id) return commit({ ...current, items: [...current.items, { ...item, id: crypto.randomUUID() }] })
-      return commit({ ...current, items: current.items.map(existing => existing.id === item.id ? item : existing) })
+      const existing = current.items.find(row => row.id === item.id)
+      if (!existing) return '这条记录已不存在，请刷新后重试。'
+      const items = current.items.map(row => (row.id === item.id ? item : row))
+      const changed = fields.some(field => !Object.is(existing.values[field.key], item.values[field.key]))
+      // 读值未变（如重试或刷新后再次保存同一份复测）：不新增留底，也不新增第二份演算。
+      if (!changed) return commit({ ...current, items })
+      // 读值修正与课堂结果在同一个提交里切换：任何一步失败都保留旧版。
+      const previous = current.runs[0]
+      const scenario = previous?.scenario ?? scenarios[0].name
+      const parameters = previous ? { ...previous.parameters } : { ...scenarios[0].values }
+      const selected = [...new Set([...(previous?.records ?? []).map(record => record.id), item.id])]
+        .filter(id => items.some(row => row.id === id))
+      const revision: Revision = {
+        id: crypto.randomUUID(),
+        itemId: item.id,
+        name: item.name,
+        at: new Date().toISOString(),
+        before: { ...existing.values },
+        after: { ...item.values },
+      }
+      try {
+        const run = snapshot(items.filter(row => selected.includes(row.id)), parameters, scenario)
+        return commit({ ...current, items, revisions: [revision, ...current.revisions], runs: [run, ...current.runs] })
+      } catch {
+        return '演算未完成，已保留原有读值与课堂结果。'
+      }
     },
     remove(id: string) {
       if (current.role !== 'operator') return '当前身份仅可查看原始记录。'
@@ -45,15 +84,7 @@ export function createWorkspace() {
       const error = validateFields(controls, parameters)
       if (error) return error
       try {
-        const run: Snapshot = {
-          id: crypto.randomUUID(),
-          at: new Date().toISOString(),
-          scenario,
-          parameters: { ...parameters },
-          inputs: items.map(item => item.name + ' · ' + item.id),
-          result: evaluate(items, parameters),
-        }
-        return commit({ ...current, runs: [run, ...current.runs] })
+        return commit({ ...current, runs: [snapshot(items, parameters, scenario), ...current.runs] })
       } catch {
         return '演算未完成，请检查当前输入和参数。'
       }

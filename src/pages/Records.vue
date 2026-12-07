@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { meta } from '../core/workspace'
+import { meta, rowTime } from '../core/workspace'
 import { groupNames, matchingRecords } from '../core/records'
 import { emptyRecord } from '../core/validation'
 import type { Item } from '../core/types'
@@ -32,6 +32,21 @@ const visible = computed(() => matchingRecords(app.state.items, query.value, gro
         <small>{{ visible.length }} / {{ app.state.items.length }} 条</small>
       </div>
       <RecordTable :items="visible" :fields="fields" :editable="editable" @edit="edited = $event" />
+    </section>
+    <section v-if="app.state.revisions.length" class="panel">
+      <h2>读数修订留底</h2>
+      <p>改过的读值按时间留底，旧值不会被覆盖，可对照恢复。</p>
+      <div class="table-scroll"><table aria-label="读数修订留底">
+        <thead><tr><th scope="col">时间</th><th scope="col">记录</th>
+          <th v-for="field in fields" :key="field.key" scope="col">{{ field.label }} <small v-if="field.unit">{{ field.unit }}</small></th>
+          <th scope="col">说明</th>
+        </tr></thead>
+        <tbody><tr v-for="revision in app.state.revisions" :key="revision.id">
+          <td>{{ rowTime(revision.at) }}</td><th scope="row">{{ revision.name }}</th>
+          <td v-for="field in fields" :key="field.key">{{ revision.before[field.key] }} → {{ revision.after[field.key] }}</td>
+          <td>{{ revision.note || '—' }}</td>
+        </tr></tbody>
+      </table></div>
     </section>
     <RecordEditor v-if="edited && editable" :source="edited" :on-save="workspace.save" :on-remove="workspace.remove" @close="edited = undefined" />
   </main>

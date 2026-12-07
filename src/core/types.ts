@@ -14,6 +14,7 @@ export type Result = { headline: string; summary: string; metrics: Metric[]; fin
 export type Parameters = Record<string, InputValue>
 
 export type Role = 'operator' | 'reviewer' | 'reader'
-export type Snapshot = { id: string; at: string; scenario: string; parameters: Parameters; inputs: string[]; result: Result }
+export type Snapshot = { id: string; at: string; scenario: string; parameters: Parameters; inputs: string[]; records: Item[]; result: Result }
 export type Handoff = { runId: string; at: string; note: string }
-export type State = { items: Item[]; runs: Snapshot[]; handoffs: Handoff[]; role: Role }
+export type Revision = { id: string; itemId: string; name: string; at: string; before: Record<string, InputValue>; after: Record<string, InputValue>; note?: string }
+export type State = { items: Item[]; runs: Snapshot[]; handoffs: Handoff[]; revisions: Revision[]; role: Role }
